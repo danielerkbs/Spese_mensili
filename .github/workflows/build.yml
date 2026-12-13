@@ -1,0 +1,66 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Controlla che esista il keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            echo "Manca debug.keystore: lancia prima il workflow 'Genera keystore'."
+            exit 1
+          fi
+
+      - name: Installa dipendenze
+        run: npm install
+
+      - name: Build web
+        run: npm run build
+
+      - name: Aggiungi progetto Android
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Firma con il keystore fisso
+        run: |
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          android {
+              signingConfigs {
+                  debug {
+                      storeFile file("${rootProject.projectDir}/../debug.keystore")
+                      storePassword "android"
+                      keyAlias "androiddebugkey"
+                      keyPassword "android"
+                  }
+              }
+          }
+          GRADLE
+
+      - name: Compila APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spese-mensili-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
